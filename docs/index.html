@@ -113,12 +113,12 @@
     </p>
 
     <p>
-      Split CP gets there in two steps. On a held-out calibration set
+      Split CP is a form of CP that has some nice characteristics for real-world deployment. On a held-out calibration set
       \(\{(x_i, y_i)\}_{i=1}^{n}\) it computes a <em>nonconformity score</em> \(s(x_i, y_i)\).
       This score is low when the model finds the true label plausible, for instance \(s(x,y) = 1 - \hat{f}(x)_y\).
       Split CP takes the threshold
       \(\hat{q}\), the \(\lceil (n+1)(1-\alpha) \rceil / n\) empirical quantile of those scores. At test
-      time it keeps every label the model scores at least as plausibly:
+      time it keeps labels with equal or higher scores than those quantile scores:
     </p>
 
     <p>
@@ -130,16 +130,14 @@
            alt="Two panels. Left: a histogram of calibration nonconformity scores with a red vertical line marking the threshold q-hat, below which 90 percent of the scores fall. Right: per-class nonconformity scores for one test input as horizontal bars; the four classes whose score falls below q-hat are highlighted and form the prediction set.">
       <figcaption>
         Split conformal prediction. The threshold \(\hat{q}\) is set once on calibration data (a) and
-        then applied to every test input (b). The guarantee is finite-sample and distribution-free: it
-        needs only exchangeability, not a correct model.
+        then applied to every test input (b), where all blue scores are included in the output prediction set.
       </figcaption>
     </figure>
 
     <p>
-      Labels, however, are rarely flat. Medical diagnoses, fraud types, music genres and document topics
+      Standard CP prediction sets are flat. However, a hierarchical structure can often be imposed over the label space. Medical diagnoses, fraud types, music genres and document topics
       all come with a taxonomy, usually a directed acyclic graph (DAG). For example, the ImageNet labels are nodes of the WordNet taxonomy, which is a DAG.
-      That structure expresses the domain semantics for some set of human users, which standard CP disregards.
-      HCC on the other hand, uses the taxonomy to dynamically summarize large (subsets of) the prediction set in order to improve interpretability and usability while maintaining finite-sample coverage guarantees.
+      This hierarchical structure is meaningful to (at least some set of) human users. HCC uses the taxonomy to dynamically summarize large (subsets of) the prediction set into compact and semantically meaningful prediction sets, in order to improve interpretability and usability while maintaining finite-sample coverage guarantees.
     </p>
   </section>
 
@@ -147,11 +145,11 @@
     <h2>Problem</h2>
 
     <p>
-      Write the taxonomy as a DAG \(\mathcal{T} = (\mathcal{V}, \mathcal{E})\) whose leaves
-      \(\mathcal{L} \subseteq \mathcal{V}\) are the class labels, and let
-      \(\mathrm{leaf\text{-}cov}(\mathcal{N})\) be the leaves reachable from a set of nodes
-      \(\mathcal{N} \subseteq \mathcal{V}\). We interpret a flat prediction set containing e.g. the four known kinds of lizard as 
-      predicting the internal node `lizard' instead. In order to operationalise this intuition, we equip our predictors with the ability to output prediction sets that may flexibly include internal nodes as well as leaves:
+      For an taxonomy as a DAG \(\mathcal{T} = (\mathcal{V}, \mathcal{E})\) whose leaves
+      \(\mathcal{L} \subseteq \mathcal{V}\) are the class labels \(\mathcal{Y}\), and with 
+      \(\mathrm{leaf\text{-}cov}(\mathcal{N})\) the leaves reachable from a set of nodes
+      \(\mathcal{N} \subseteq \mathcal{V}\), we may interpret a prediction set containing e.g. the four known kinds of lizard as 
+      predicting the internal node `lizard' instead. In order to operationalise this intuition, we equip CP with the ability to output prediction sets that may flexibly include internal nodes as well as leaves and formulate the following hierarchical coverage guarantee constraint:
     </p>
 
     <p>
@@ -160,16 +158,16 @@
     </p>
 
     <p>
-      That immediately raises a trade-off. Predicting the root of \(\mathcal{T}\) satisfies any \(\alpha\) yet is entirely uninformative.
-      Predictiong leaves exclusively is maximally specific but may produce large prediction sets.
+      This guarantee can vacuously be met for any \(\alpha\) by always predicting the root of \(\mathcal{T}\).
+      On the other hand, predicting only leaves is maximally specific but may result in overly large prediction sets.
       We quantify these two competing desiderate as follows. The <em>size</em> \(|\mathcal{N}|\) of the prediction set, and its
       <em>specificity</em>, i.e. the number \(|\mathrm{leaf\text{-}cov}(\mathcal{N})|\) of leaves reachable or <em>covered</em> by its nodes jointly.
     </p>
 
     <p>
-      Existing hierarchy-aware conformal methods each give up something. Most set-valued approaches for
-      hierarchies are restricted to trees rather than DAGs. Hierarchical risk control bounds the distance
-      between prediction and true label, and does not guarantee leaf-level coverage. The closest method,
+      Existing hierarchy-aware conformal methods each come with one or multiple limitations. Most
+      are restricted to trees rather than DAGs, others bound the distance
+      between prediction and true label instead of guaranteeing leaf-level coverage. The closest method,
       <a href="https://proceedings.iclr.cc/paper_files/paper/2025/hash/1868a3c73d0d2a44c42458575fa8514c-Abstract-Conference.html">conformal structured prediction</a>, needs a user-specified bound \(M\) on the nominal set size, relies
       on a predefined threshold grid that must contain the optimal threshold, and solves an integer
       program whose cost grows quickly with the size and depth of the taxonomy.
@@ -196,7 +194,7 @@
 
     <p>
       Solving this optimization problem naively means searching all of \(2^{|\mathcal{V}|}\). We prove that it suffices to
-      search a far smaller, well-structured family: the <em>non-overlapping leaf covers</em>. These are all sets
+      search a far smaller, well-structured subset of the powerset of nodes: the <em>non-overlapping leaf covers</em>. These are all sets
       of nodes, taken from any level, that together reach every leaf exactly once. The HCC algorithm consists of three steps:
     </p>
 
@@ -218,21 +216,23 @@
     </figure>
   </section>
 
+  <p>
+      Since HCC evaluates and selects from multiple conformal predictors simultaneously, we have to  ccrrect for multiple comparisons and inference-time selection in order to uphold per-predictor coverage guarantees. We do this using the Westfall-Young MaxT correction, which we implement efficiently at calibration time by storing the highest \(\hat{q}\) across all predictors.
+  </p>
+ 
+
   <section id="results">
     <h2>Results</h2>
 
     <p>
-      We evaluate on three hierarchical benchmarks: text (<code>dbp</code>, DBpedia-14 with a BERT
-      classifier), images (<code>img</code>, ImageNet over WordNet) and audio (<code>gtz</code>, GTZAN
-      genres). We compare against standard CP on the leaves, a lowest-common-ancestor baseline (LCA) and
+      We evaluate on three novel hierarchical benchmarks with text (<code>dbp</code>, DBpedia-14 with a BERT
+      classifier), image (<code>img</code>, ImageNet over WordNet) and audio (<code>gtz</code>, GTZAN
+      genres) modalities. We compare against standard CP on the leaves, a baseline that predicts the lowest common ancestor (LCA) of the standard CP prediction set output, and
       conformal structured prediction (CSP).
     </p>
 
     <p>
       By evaluating HCC at various \(\beta\) values, we trace the frontier of trade-offs between size and covered leaves in between the flat CP and LCA baselines.
-      LCA is the \(\beta = 0\) endpoint, and on ImageNet standard CP
-      lands on the large-\(\beta\) end of the same curve. CSP sits off the frontier, where HCC is better
-      on both axes at once where it meets coverage requirements (on <code>dbp</code> it misses coverage).
     </p>
 
     <figure>
@@ -250,7 +250,7 @@
         86 leaves, where standard CP needs 11.0 labels and CSP covers 270 leaves with 5.0 nodes on average.
       </li>
       <li>
-        <strong>Coverage holds.</strong> HCC meets its target on all three datasets and for every
+        <strong>Emprical coverage.</strong> HCC meets its target on all three datasets and for every
         \(\alpha\) we tested; CSP misses it on <code>dbp</code>. Ablating either the Westfall-Young
         correction or the hierarchical score breaks coverage, showing relevance of both components.
       </li>
@@ -260,7 +260,7 @@
         again with cached inference.
       </li>
       <li>
-        <strong>People prefer the sets.</strong> In a preliminary user study over 500 samples per
+        <strong>Annotators prefered hierarchical sets.</strong> In a preliminary user study over 500 samples per
         dataset with differing prediction sets, author annotators significantly preferred HCC over standard CP in 57% of cases on <code>dbp</code> and 71% on <code>img</code> (binomial test,
         \(p &lt; 10^{-4}\)).
       </li>
